@@ -9,8 +9,8 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddScoped<IFeatureService, MockFeatureService>();
 builder.Services.AddScoped<CodeSandboxService>();
-
-builder.Services.AddScoped<DotNetHistory.Services.IFeatureService, DotNetHistory.Services.MockFeatureService>();
+builder.Services.AddScoped<IFeatureService, MockFeatureService>();
+builder.Services.AddScoped<IAiAssistantService, GitHubAiService>();
 
 var app = builder.Build();
 

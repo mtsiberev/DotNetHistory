@@ -3,7 +3,15 @@
 @using DotNetHistory.Services
 @inject IFeatureService FeatureService
 @inject CodeSandboxService SandboxService
+@inject IAiAssistantService AiService
 @rendermode InteractiveServer
+
+<style>
+    .ai-prompt-input::placeholder {
+        color: #adb5bd !important;
+        opacity: 1 !important;
+    }
+</style>
 
 <div class="container-fluid" style="height: calc(100vh - 80px); margin-top: 15px;">
     <div class="row h-100">
@@ -81,57 +89,132 @@
                                 Песочница
                             </button>
                         </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link @(activeTab == "ai" ? "active fw-bold text-info" : "text-muted")"
+                                    type="button" @onclick='() => ChangeTab("ai")'>
+                                ИИ-ассистент
+                            </button>
+                        </li>
                     </ul>
 
-                    <div class="d-flex align-items-center justify-content-between mb-3">
-                        <span class="text-muted small">
-                            @(activeTab == "feature"
-                                ? "Вы можете модифицировать или полностью стереть код класса примера."
-                                : "Пишите любой рабочий C# код (Top-Level Statements) напрямую.")
-                        </span>
+                    @if (activeTab == "ai")
+                    {
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button"
+                                        class="btn btn-outline-primary btn-sm"
+                                        disabled="@isAiLoading"
+                                        @onclick='() => SetQuickPrompt("Объясни как работает этот код и какую проблему он решает.")'>
+                                    Объяснить код
+                                </button>
 
-                        <button class="btn @(activeTab == "feature" ? "btn-primary" : "btn-success") btn-sm d-flex align-items-center gap-2 shadow-sm"
-                                @onclick="HandleRunCustomCode"
-                                disabled="@isCompiling">
-                            @if (isCompiling)
+                                @if (!string.IsNullOrWhiteSpace(sandboxOutput) || !string.IsNullOrWhiteSpace(sandboxErrorMessage))
+                                {
+                                    <button type="button"
+                                            class="btn btn-outline-info btn-sm"
+                                            disabled="@isAiLoading"
+                                            @onclick='() => SetQuickPrompt("Проанализируй последний вывод консоли / ошибку компиляции и объясни причину.")'>
+                                        Разобрать вывод консоли
+                                    </button>
+                                }
+                            </div>
+
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-light text-secondary border">Модель: openai-fast (Free)</span>
+
+                                <button type="button"
+                                        class="btn btn-info btn-sm text-white fw-bold d-flex align-items-center gap-2 shadow-sm"
+                                        @onclick="HandleAskAi"
+                                        disabled="@(isAiLoading || string.IsNullOrWhiteSpace(aiPrompt))">
+                                    @if (isAiLoading)
+                                    {
+                                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                        <span>Анализ...</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Спросить ИИ</span>
+                                    }
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 shadow-sm rounded">
+                            <textarea class="form-control bg-dark text-white p-3 ai-prompt-input"
+                                      rows="6"
+                                      spellcheck="false"
+                                      style="font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95rem; resize: vertical; line-height: 1.5; border-color: #2D3748;"
+                                      placeholder="Задайте вопрос по текущей фиче или коду из песочницы (Ctrl + Enter для отправки)..."
+                                      @bind="aiPrompt"
+                                      @bind:event="oninput"
+                                      @onkeydown="HandleAiKeyDown"></textarea>
+                        </div>
+
+                        <h5 class="text-dark mt-4 fw-semibold">Ответ ИИ-ассистента:</h5>
+                        <div class="p-3 rounded border shadow-sm mb-5"
+                             style="background-color: #f8f9fa; font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95rem; white-space: pre-wrap; text-align: left; line-height: 1.6;">
+                            @if (!string.IsNullOrEmpty(aiResponse))
                             {
-                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                                <span>Выполнение...</span>
+                                <span class="text-dark">@aiResponse</span>
                             }
                             else
                             {
-                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="bi bi-play-fill" viewBox="0 0 16 16">
-                                    <path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z" />
-                                </svg>
-                                <span>Запустить мой код</span>
+                                <span class="text-muted fst-italic">// Введите вопрос выше или нажмите «Объяснить код», чтобы получить ответ модели...</span>
                             }
-                        </button>
-                    </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <span class="text-muted small">
+                                @(activeTab == "feature"
+                                    ? "Вы можете модифицировать или полностью стереть код класса примера."
+                                    : "Пишите любой рабочий C# код (Top-Level Statements) напрямую.")
+                            </span>
 
-                    <div class="mb-3 shadow-sm rounded">
-                        <textarea class="form-control bg-dark text-white p-3"
-                                  spellcheck="false"
-                                  style="font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95rem; min-height: 380px; resize: vertical; line-height: 1.5; border-color: #2D3748;"
-                                  @bind="userCode"
-                                  placeholder="// Введите C# код для выполнения..."></textarea>
-                    </div>
+                            <button class="btn @(activeTab == "feature" ? "btn-primary" : "btn-success") btn-sm d-flex align-items-center gap-2 shadow-sm"
+                                    @onclick="HandleRunCustomCode"
+                                    disabled="@isCompiling">
+                                @if (isCompiling)
+                                {
+                                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                    <span>Выполнение...</span>
+                                }
+                                else
+                                {
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="bi bi-play-fill" viewBox="0 0 16 16">
+                                        <path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z" />
+                                    </svg>
+                                    <span>Запустить мой код</span>
+                                }
+                            </button>
+                        </div>
 
-                    <h5 class="text-dark mt-4 fw-semibold">Результат выполнения (Вывод консоли):</h5>
-                    <div class="p-3 rounded border shadow-sm mb-5"
-                         style="background-color: #f8f9fa; font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95rem; white-space: pre-wrap; text-align: left;">
-                        @if (!string.IsNullOrEmpty(sandboxErrorMessage))
-                        {
-                            <span class="text-danger fw-bold">@sandboxErrorMessage</span>
-                        }
-                        else if (!string.IsNullOrEmpty(sandboxOutput))
-                        {
-                            <span class="text-success fw-bold">@sandboxOutput</span>
-                        }
-                        else
-                        {
-                            <span class="text-muted fst-italic">// Нажмите кнопку «Запустить мой код», чтобы увидеть результат выполнения...</span>
-                        }
-                    </div>
+                        <div class="mb-3 shadow-sm rounded">
+                            <textarea class="form-control bg-dark text-white p-3"
+                                      spellcheck="false"
+                                      style="font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95rem; min-height: 380px; resize: vertical; line-height: 1.5; border-color: #2D3748;"
+                                      @bind="userCode"
+                                      placeholder="// Введите C# код для выполнения..."></textarea>
+                        </div>
+
+                        <h5 class="text-dark mt-4 fw-semibold">Результат выполнения (Вывод консоли):</h5>
+                        <div class="p-3 rounded border shadow-sm mb-5"
+                             style="background-color: #f8f9fa; font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95rem; white-space: pre-wrap; text-align: left;">
+                            @if (!string.IsNullOrEmpty(sandboxErrorMessage))
+                            {
+                                <span class="text-danger fw-bold">@sandboxErrorMessage</span>
+                            }
+                            else if (!string.IsNullOrEmpty(sandboxOutput))
+                            {
+                                <span class="text-success fw-bold">@sandboxOutput</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted fst-italic">// Нажмите кнопку «Запустить мой код», чтобы увидеть результат выполнения...</span>
+                            }
+                        </div>
+                    }
                 </div>
             }
             else
@@ -155,6 +238,11 @@
     private bool isCompiling = false;
 
     private string activeTab = "feature";
+
+    private string aiPrompt = string.Empty;
+    private string aiResponse = string.Empty;
+    private string selectedAiModel = "openai-fast";
+    private bool isAiLoading = false;
 
     protected override async Task OnInitializedAsync()
     {
@@ -185,12 +273,17 @@
 
         sandboxOutput = string.Empty;
         sandboxErrorMessage = string.Empty;
+
+        aiPrompt = string.Empty;
+        aiResponse = string.Empty;
     }
 
     private void ChangeTab(string tabName)
     {
         if (activeTab == tabName) return;
         activeTab = tabName;
+
+        if (activeTab == "ai") return;
 
         sandboxOutput = string.Empty;
         sandboxErrorMessage = string.Empty;
@@ -199,7 +292,7 @@
         {
             userCode = selectedFeature?.CodeExample ?? string.Empty;
         }
-        else
+        else if (activeTab == "script")
         {
             userCode = """
             using System;
@@ -231,5 +324,51 @@
         sandboxErrorMessage = result.ErrorMessage;
 
         isCompiling = false;
+    }
+
+    private async Task SetQuickPrompt(string prompt)
+    {
+        aiPrompt = prompt;
+        await HandleAskAi();
+    }
+
+    private async Task HandleAiKeyDown(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey && e.Key == "Enter" && !isAiLoading && !string.IsNullOrWhiteSpace(aiPrompt))
+        {
+            await HandleAskAi();
+        }
+    }
+
+    private async Task HandleAskAi()
+    {
+        if (selectedFeature == null || string.IsNullOrWhiteSpace(aiPrompt)) return;
+
+        isAiLoading = true;
+        aiResponse = "// Генерация ответа...";
+
+        try
+        {
+            var latestConsole = !string.IsNullOrWhiteSpace(sandboxErrorMessage)
+                ? $"Ошибка выполнения:\n{sandboxErrorMessage}"
+                : sandboxOutput;
+
+            aiResponse = await AiService.AskAboutFeatureAsync(
+                selectedFeature.Name,
+                selectedFeature.Description,
+                userCode,
+                latestConsole,
+                aiPrompt,
+                selectedAiModel
+            );
+        }
+        catch (Exception ex)
+        {
+            aiResponse = $"// Ошибка при обращении к ИИ:\n{ex.Message}";
+        }
+        finally
+        {
+            isAiLoading = false;
+        }
     }
 }
